@@ -1,0 +1,40 @@
+name: 核对全国闪充枪披露
+
+on:
+  schedule:
+    - cron: '17 1 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+
+concurrency:
+  group: flash-connectors
+
+jobs:
+  update:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+      - name: 核对并保存官方统计
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: |
+          python3 -m unittest discover -s .github/scripts
+          python3 .github/scripts/update_flash_connectors.py
+          if ! git diff --quiet -- data/flash-connectors.json; then
+            git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m '更新全国闪充枪官方统计' -- data/flash-connectors.json
+            git push origin HEAD:main
+          fi
+      - name: 发布已核对数据
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TRIGGER: ${{ github.event_name }}
+        run: |
+          published_commit=$(gh api "repos/$GITHUB_REPOSITORY/pages/builds/latest" --jq 'select(.status == "built" or .status == "building" or .status == "queued") | .commit')
+          if [ "$TRIGGER" = workflow_dispatch ] || [ "$(git rev-parse HEAD)" != "$published_commit" ]; then
+            gh api --method POST "repos/$GITHUB_REPOSITORY/pages/builds" --jq .status
+          fi
